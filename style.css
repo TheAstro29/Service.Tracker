@@ -1295,7 +1295,30 @@ textarea { font-family: var(--font); }
 .sl-photo { margin: 10px 0 4px; border-radius: 12px; overflow: hidden; }
 .sl-photo img { width: 100%; display: block; }
 .sl-photo.none { background: var(--g-50); color: var(--mut); text-align: center; font-size: 12px; padding: 14px; }
-.sl-sec { padding: 8px 0; font-size: 13px; line-height: 1.5; }
+/* ใบยืนยันงาน: รูปหน้างานหลายรูป (2 ธ.ค. 69) — รูปเป็นสี่เหลี่ยมจัตุรัสที่ครอปไว้แล้ว */
+.sl-pcap { margin: 10px 0 6px; font-size: 11.5px; font-weight: 700; color: var(--g-700); }
+.sl-photos { display: grid; gap: 4px; margin-bottom: 4px; border-radius: 12px; overflow: hidden; }
+.sl-photos.c2 { grid-template-columns: 1fr 1fr; } .sl-photos.c3 { grid-template-columns: 1fr 1fr 1fr; }
+.sl-photos img, .sl-photos span { width: 100%; aspect-ratio: 1 / 1; display: block; }
+.sl-photos span { display: grid; place-items: center; background: var(--g-50); color: var(--faint); font-size: 20px; }
+.sl-att { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; font-size: 14px; color: var(--ink); cursor: pointer; }
+.sl-att input { width: 18px; height: 18px; accent-color: #06c755; }
+/* จัดการรูปหน้างานหลายรูป */
+.pm-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.pm-th { position: relative; aspect-ratio: 1 / 1; border-radius: 11px; overflow: hidden; background: var(--g-50); }
+.pm-th a, .pm-th img { display: block; width: 100%; height: 100%; }
+.pm-th img { object-fit: cover; }
+.pm-th em { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,0.55); color: #fff; font-style: normal; font-size: 11px; font-weight: 700; border-radius: 7px; padding: 1px 7px; pointer-events: none; }
+.pm-x { position: absolute; top: 4px; right: 4px; width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgba(0,0,0,0.6); color: #fff; font-size: 15px; display: grid; place-items: center; cursor: pointer; }
+.pm-x:disabled { opacity: 0.4; }
+.pm-add { aspect-ratio: 1 / 1; border-radius: 11px; border: 1.5px dashed var(--g-500); background: var(--surface-2); color: var(--g-800); font-family: var(--font); font-size: 13px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; text-align: center; cursor: pointer; line-height: 1.25; }
+.pm-add i { font-size: 20px; } .pm-add small { font-weight: 400; font-size: 10.5px; color: var(--mut); }
+.pm-add:disabled, .pm-add.dis { opacity: 0.45; pointer-events: none; }
+.pm-strip { display: flex; gap: 5px; width: 100%; margin-top: 8px; padding: 0; border: 0; background: none; cursor: pointer; }
+.pm-strip img, .pm-strip span { width: 54px; height: 54px; border-radius: 9px; object-fit: cover; background: var(--g-50); flex-shrink: 0; }
+.pm-strip span { display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--g-800); }
+.cam2-n { font-style: normal; background: #06c755; color: #fff; padding: 6px 10px; border-radius: 10px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.cam2-n:empty { display: none; }.sl-sec { padding: 8px 0; font-size: 13px; line-height: 1.5; }
 .sl-sec b { display: block; font-size: 11.5px; color: var(--g-700); letter-spacing: 0.3px; }
 .sl-f { background: var(--g-50); color: var(--mut); text-align: center; font-size: 11px; padding: 9px; }
 
