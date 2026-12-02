@@ -433,6 +433,10 @@ function toDriveImageUrl(url) {
     return url;
 }
 
+// รูปหน้างาน PM หลายรูป (2 ธ.ค. 69): ช่อง PMn_Photo เก็บหลาย URL คั่นด้วยขึ้นบรรทัดใหม่ · งานเก่ามี URL เดียว = 1 รูป
+const ST_PHOTO_MAX = 10;
+function stPhotos(v) { return String(v || '').split(/[\r\n]+/).map(s => s.trim()).filter(Boolean); }
+
 // =========================================================================================
 // v3 UI: คำนวณสถานะของแต่ละเครื่องครั้งเดียว แล้วใช้ทั้งรายการ (เรียงตามความเร่งด่วน) และแผงรายละเอียด
 // กฎเดิมยังเหมือนเดิมทั้งหมด: ต้องปิด PM รอบก่อนก่อน / ต้องแนบรูปก่อนปิดงาน / ต้องมี GPS (handleCheck)
@@ -470,10 +474,11 @@ function stCompute(m) {
         const isDone = !!doneVal;
         const base = isDone ? 'done' : (pDate < now ? 'overdue' : (pDate <= limit ? 'urgent' : 'plan'));
         const isLocked = !isDone && !prevStepDone;
-        const photo = m[`PM${idx}_Photo`];
+        const photos = stPhotos(m[`PM${idx}_Photo`]);
+        const photo = photos[0] || '';
         x.steps.push({
             idx: idx, planned: pDate, done: isDone, doneDate: isDone ? new Date(doneVal) : null, base: base,
-            locked: isLocked, needsPhoto: !isDone && !isLocked && !photo, photo: photo,
+            locked: isLocked, needsPhoto: !isDone && !isLocked && !photo, photo: photo, photos: photos,
             gps: m[`PM${idx}_GPS`], tech: m[`PM${idx}_Tech`]
         });
         prevStepDone = isDone;
@@ -593,7 +598,7 @@ function renderDetail(resetScroll) {
             const txt = n < 0 ? `เลย ${-n} วัน` : n === 0 ? 'ครบกำหนดวันนี้' : `อีก ${n} วัน`;
             pill = `<span class="dt-pill ${st.base}">${txt}</span>`; cls = st.base;
         }
-        const links = (st.photo ? `<a href="${escapeHtml(st.photo)}" target="_blank" rel="noopener"><i class="fas fa-image"></i> ดูรูป</a>` : '') +
+        const links = (st.photo ? `<a href="#" onclick="event.preventDefault();stViewPhotos('${snJs}',${st.idx})"><i class="fas fa-images"></i> ดูรูป${st.photos.length > 1 ? ` (${st.photos.length})` : ''}</a>` : '') +
             (st.gps && st.gps !== 'No GPS' ? `<a href="${escapeHtml(st.gps)}" target="_blank" rel="noopener"><i class="fas fa-location-dot"></i> GPS</a>` : '');
         const parts = `<div class="parts-box">
                 <div class="parts-label"><i class="fas fa-toolbox"></i> อะไหล่ที่เปลี่ยน (รอบนี้)</div>
@@ -610,18 +615,19 @@ function renderDetail(resetScroll) {
             body = `<div class="dt-meta"><span>แผน ${stDate(st.planned)}</span><span>ปิดงาน PM${st.idx - 1} ให้เสร็จก่อน</span></div>`;
         } else if (!canEdit) {
             body = `<div class="dt-meta"><span>แผน ${stDate(st.planned)}</span>${links}</div>
-                <div class="dt-ro-step"><i class="fas fa-hourglass-half"></i> ยังไม่ปิดงาน${st.photo ? ' · แนบรูปแล้ว' : ''}</div>
+                <div class="dt-ro-step"><i class="fas fa-hourglass-half"></i> ยังไม่ปิดงาน${st.photo ? ` · แนบรูปแล้ว ${st.photos.length} รูป` : ''}</div>
                 ${parts}`;
         } else {
             const closeDisabled = st.needsPhoto;
             const editDate = isAdmin ? `<button type="button" class="dt-mini" onclick="stSetPmDate('${snJs}', ${st.idx})"><i class="fas fa-pen"></i> แก้วันนัด</button>` : '';
             body = `<div class="dt-meta"><span>แผน ${stDate(st.planned)}${x.pmAuto && st.idx === 1 ? ' <em class="dt-auto">(นับจากวันส่งมอบ)</em>' : ''}</span>${editDate}${links}</div>
                 <div class="dt-box">
-                    <div class="dt-req ${st.photo ? 'ok' : 'todo'}"><i>${st.photo ? '✓' : '1'}</i>แนบรูปหน้างาน<b>${st.photo ? 'แนบแล้ว' : 'ยังไม่มี'}</b></div>
+                    <div class="dt-req ${st.photo ? 'ok' : 'todo'}"><i>${st.photo ? '✓' : '1'}</i>แนบรูปหน้างาน (เครื่อง + ป้าย S/N)<b>${st.photo ? `${st.photos.length} รูป` : 'ยังไม่มี'}</b></div>
                     <div class="dt-req"><i>2</i>บันทึกอะไหล่ที่เปลี่ยน (ถ้ามี)</div>
                     <div class="dt-req"><i>3</i>ปิดงาน (ยืนยันตำแหน่ง GPS)</div>
-                    <button type="button" class="dt-btn${st.needsPhoto ? '' : ' ghost'}" onclick="capturePhotoForStep('${snJs}', '${key}')"><i class="fas fa-camera"></i> ${st.needsPhoto ? 'ถ่ายรูปหน้างาน' : 'ถ่ายรูปใหม่'}</button>
-                    <input type="file" id="img-${sn}-${key}" accept="image/*" capture="environment" style="display:none" onchange="uploadPhotoByStep('${snJs}', '${key}', this)">
+                    ${st.photo ? `<button type="button" class="pm-strip" onclick="stPhotoManager('${snJs}', '${key}')" aria-label="จัดการรูป ${key}">${st.photos.slice(0, 4).map(u => `<img src="${escapeHtml(toDriveImageUrl(u))}" alt="" loading="lazy">`).join('')}${st.photos.length > 4 ? `<span>+${st.photos.length - 4}</span>` : ''}</button>` : ''}
+                    <button type="button" class="dt-btn${st.needsPhoto ? '' : ' ghost'}" onclick="${st.needsPhoto ? `capturePhotoForStep('${snJs}', '${key}')` : `stPhotoManager('${snJs}', '${key}')`}"><i class="fas fa-${st.needsPhoto ? 'camera' : 'images'}"></i> ${st.needsPhoto ? 'ถ่ายรูปหน้างาน' : `เพิ่ม/ลบรูป (${st.photos.length}/${ST_PHOTO_MAX})`}</button>
+                    <input type="file" id="img-${sn}-${key}" accept="image/*" multiple style="display:none" onchange="uploadPhotoByStep('${snJs}', '${key}', this)">
                     ${parts}
                     <button type="button" class="dt-btn dt-close${closeDisabled ? ' disabled' : ''}" onclick="${closeDisabled ? 'stNeedPhoto(event)' : `stOpenClose('${snJs}','${key}')`}">
                         <i class="fas fa-check"></i> ปิดงาน PM${st.idx}
@@ -733,7 +739,7 @@ async function printServiceSlip(sn, idx) {
     const actualDate = actualDateVal ? formatThaiDate(actualDateVal) : '-';
     const techVal = m[`${stepKey}_Tech`] || '-';
     const gpsVal = m[`${stepKey}_GPS`];
-    const photoUrl = m[`${stepKey}_Photo`];
+    const photoUrls = stPhotos(m[`${stepKey}_Photo`]);
     const parts = (partsCache[sn] && partsCache[sn][stepKey]) || [];
 
     const partsTxt = parts.length ? parts.map(p => `${escapeHtml(p.name)} ×${escapeHtml(p.qty || 1)}`).join(' · ') : 'ไม่มีการเปลี่ยนอะไหล่ในรอบนี้';
@@ -742,20 +748,20 @@ async function printServiceSlip(sn, idx) {
     const nextPlan = idx < 3 ? dbParse(m[`PM${idx + 1}_Date`]) : null;
     const model = m["Model"] || '';
 
-    // ลองโหลดรูปหน้างานก่อน (ถ้าโหลดไม่ได้ เช่น ติดสิทธิ์แชร์ไฟล์ จะขึ้นข้อความแทน ไม่ทำให้ทั้งใบพัง)
+    // โหลดรูปหน้างานทุกรูปก่อน (ถ้าโหลดไม่ได้ เช่น ติดสิทธิ์แชร์ไฟล์ จะขึ้นช่องแทน ไม่ทำให้ทั้งใบพัง)
+    // แต่ละรูปได้ 2 แบบ: รูปย่อ (data URL) วางในใบยืนยัน + ไฟล์ขนาดเต็มไว้แชร์ไป LINE พร้อมใบยืนยัน
+    const multi = photoUrls.length > 1;
+    const loaded = await Promise.all(photoUrls.map((u, i) => stLoadSlipPhoto(u, multi, `PM${idx}_${sn}_${i + 1}.jpg`)));
+    const photoFiles = loaded.filter(p => p && p.file).map(p => p.file);
     let photoHtml = '';
-    if (photoUrl) {
-        const imgOk = await new Promise((resolve) => {
-            const testImg = new Image();
-            testImg.crossOrigin = 'anonymous';
-            testImg.onload = () => resolve(true);
-            testImg.onerror = () => resolve(false);
-            testImg.src = toDriveImageUrl(photoUrl);
-            setTimeout(() => resolve(false), 6000);
-        });
-        photoHtml = imgOk
-            ? `<div class="sl-photo"><img crossorigin="anonymous" src="${escapeHtml(toDriveImageUrl(photoUrl))}" alt=""></div>`
-            : `<div class="sl-photo none"><i class="fas fa-image"></i> มีรูปหน้างานแนบในระบบ</div>`;
+    if (photoUrls.length && !loaded.some(Boolean)) {
+        photoHtml = `<div class="sl-photo none"><i class="fas fa-image"></i> มีรูปหน้างานแนบในระบบ ${photoUrls.length} รูป</div>`;
+    } else if (!multi && loaded[0]) {
+        photoHtml = `<div class="sl-photo"><img src="${loaded[0].thumb}" alt=""></div>`;
+    } else if (multi) {
+        const cols = (photoUrls.length === 2 || photoUrls.length === 4) ? 2 : 3;
+        photoHtml = `<div class="sl-pcap"><i class="fas fa-images"></i> รูปหน้างาน ${photoUrls.length} รูป</div>
+            <div class="sl-photos c${cols}">${loaded.map(p => p ? `<img src="${p.thumb}" alt="">` : '<span><i class="fas fa-image"></i></span>').join('')}</div>`;
     }
     const row = (k, v) => `<div class="sl-kv"><span>${escapeHtml(k)}</span><b>${escapeHtml(v)}</b></div>`;
 
@@ -789,12 +795,17 @@ async function printServiceSlip(sn, idx) {
             const imgUrl = canvas.toDataURL('image/png');
             const file = blob ? new File([blob], fileName, { type: 'image/png' }) : null;
             const canShareFile = !!(navigator.canShare && file && navigator.canShare({ files: [file] }));
+            // แชร์ใบยืนยัน + รูปหน้างานขนาดเต็มทุกรูปพร้อมกัน (LINE รับหลายรูปจาก share sheet ได้) — ถ้าเครื่องไม่รองรับหลายไฟล์ ส่งเฉพาะใบยืนยัน
+            const canShareAll = !!(canShareFile && photoFiles.length && navigator.canShare({ files: [file, ...photoFiles] }));
+            let attach = !!photoFiles.length;
 
             // แสดงตัวอย่างรูปให้ดูก่อนเสมอ — ไม่แชร์ทันทีโดยไม่ให้ดูก่อน
             // ถ้าเครื่องรองรับการแชร์ไฟล์ (Android/iOS รุ่นใหม่) จะมีปุ่ม "แชร์ไป LINE" เพิ่มมาให้เลือก
             Swal.fire({
                 title: 'รูปยืนยันงานสำหรับส่ง LINE',
-                html: `<img src="${imgUrl}" style="width:100%; border-radius:12px; box-shadow:0 4px 14px rgba(0,0,0,0.15);">`,
+                html: `<img src="${imgUrl}" style="width:100%; border-radius:12px; box-shadow:0 4px 14px rgba(0,0,0,0.15);">` +
+                    (photoFiles.length && (canShareAll || !canShareFile) ? `<label class="sl-att"><input type="checkbox" id="slAtt" checked> ส่งรูปหน้างานขนาดเต็มไปด้วย (${photoFiles.length} รูป)</label>` : ''),
+                didOpen: () => { const c = document.getElementById('slAtt'); if (c) c.onchange = () => { attach = c.checked; }; },
                 confirmButtonText: canShareFile ? '<i class="fab fa-line"></i> แชร์ไป LINE' : '<i class="fas fa-download"></i> ดาวน์โหลดรูป',
                 confirmButtonColor: '#06C755',
                 showDenyButton: canShareFile,
@@ -807,7 +818,7 @@ async function printServiceSlip(sn, idx) {
                     // ผู้ใช้ดูตัวอย่างแล้วกด "แชร์ไป LINE" — ค่อยเปิด share sheet ตอนนี้ (ต้องกดปุ่มเองเสมอ ตาม policy ของเบราว์เซอร์)
                     try {
                         await navigator.share({
-                            files: [file],
+                            files: attach && canShareAll ? [file, ...photoFiles] : [file],
                             title: 'ใบยืนยันการเข้าบริการ',
                             text: `ใบยืนยันการเข้าบริการ PM รอบที่ ${idx} — ${client}`
                         });
@@ -815,16 +826,51 @@ async function printServiceSlip(sn, idx) {
                         // ผู้ใช้กดยกเลิกใน share sheet เอง — ไม่ต้องแจ้ง error
                     }
                 } else if ((result.isConfirmed && !canShareFile) || result.isDenied) {
-                    const link = document.createElement('a');
-                    link.href = imgUrl;
-                    link.download = fileName;
-                    link.click();
+                    const dl = (href, name) => { const link = document.createElement('a'); link.href = href; link.download = name; link.click(); };
+                    dl(imgUrl, fileName);
+                    // ดาวน์โหลดรูปหน้างานต่อทีละไฟล์ (เว้นช่วงเล็กน้อย กันเบราว์เซอร์บล็อกการดาวน์โหลดหลายไฟล์ติดกัน)
+                    if (attach) photoFiles.forEach((pf, i) => setTimeout(() => { const u = URL.createObjectURL(pf); dl(u, pf.name); setTimeout(() => URL.revokeObjectURL(u), 4000); }, 400 * (i + 1)));
                 }
             });
         }, 'image/png');
     }).catch(err => {
         card.remove();
         Swal.fire('Error', 'สร้างรูปภาพไม่สำเร็จ: ' + err.message, 'error');
+    });
+}
+
+// โหลดรูปหน้างาน 1 รูปสำหรับใบยืนยันงาน → { thumb: data URL (สี่เหลี่ยมจัตุรัสถ้ามีหลายรูป), file: JPEG ขนาดเต็มไว้แชร์ } หรือ null ถ้าโหลดไม่ได้
+// วาดลง canvas เองแล้วใช้ data URL ในใบยืนยัน → html2canvas ไม่ติดปัญหารูปข้ามโดเมน
+function stLoadSlipPhoto(url, square, name) {
+    return new Promise(resolve => {
+        let ended = false;
+        const end = v => { if (!ended) { ended = true; resolve(v); } };
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+            try {
+                const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
+                const t = document.createElement('canvas');
+                if (square) {
+                    const S = 360, s = Math.min(W, H);
+                    t.width = t.height = S;
+                    t.getContext('2d').drawImage(img, (W - s) / 2, (H - s) / 2, s, s, 0, 0, S, S);
+                } else {
+                    const w = Math.min(640, W);
+                    t.width = w; t.height = Math.round(H * w / W);
+                    t.getContext('2d').drawImage(img, 0, 0, t.width, t.height);
+                }
+                const thumb = t.toDataURL('image/jpeg', 0.85); // throw ถ้ารูปติด CORS
+                const f = document.createElement('canvas');
+                const fw = Math.min(1600, W);
+                f.width = fw; f.height = Math.round(H * fw / W);
+                f.getContext('2d').drawImage(img, 0, 0, f.width, f.height);
+                f.toBlob(b => end({ thumb, file: b ? new File([b], name, { type: 'image/jpeg' }) : null }), 'image/jpeg', 0.9);
+            } catch (e) { end(null); }
+        };
+        img.onerror = () => end(null);
+        img.src = toDriveImageUrl(url);
+        setTimeout(() => end(null), 10000);
     });
 }
 
@@ -2323,7 +2369,7 @@ function stCamera(opts) {
         const el = document.createElement('div');
         el.className = 'cam2';
         el.innerHTML = `
-            <div class="cam2-top"><button type="button" class="cam2-x" aria-label="ปิด"><i class="fas fa-xmark"></i> ปิด</button><span>${escapeHtml(opts.title || '')}</span></div>
+            <div class="cam2-top"><button type="button" class="cam2-x" aria-label="ปิด"><i class="fas fa-xmark"></i> ปิด</button><span>${escapeHtml(opts.title || '')}</span>${opts.multi ? '<em class="cam2-n"></em>' : ''}</div>
             <div class="cam2-view"><video playsinline muted autoplay></video><img alt="รูปที่ถ่าย" hidden><div class="cam2-guide">${escapeHtml(opts.hint || 'ให้เห็นตัวเครื่องและป้าย S/N')}</div><div class="cam2-msg" hidden></div></div>
             <div class="cam2-bot">
                 <div class="cam2-shoot"><label class="cam2-side"><i class="fas fa-images"></i><span>อัลบั้ม</span><input type="file" accept="image/*" hidden></label>
@@ -2336,7 +2382,11 @@ function stCamera(opts) {
         document.body.classList.add('st-lock');
         const $ = s => el.querySelector(s);
         const video = $('video'), img = $('img');
-        let stream = null, facing = 'environment', shot = null, busy = false;
+        let stream = null, facing = 'environment', shot = null, busy = false, sent = 0;
+        // opts.multi: ถ่ายต่อได้หลายรูปโดยไม่ปิดกล้อง (นับจาก opts.count() เทียบ opts.max) · คืนค่าจำนวนรูปที่ส่ง
+        const camMax = opts.max || ST_PHOTO_MAX;
+        const camCount = () => opts.count ? opts.count() : sent;
+        const showCount = () => { const n = el.querySelector('.cam2-n'); if (n) n.innerText = `${camCount()}/${camMax} รูป`; if (opts.multi && sent) $('.cam2-x').innerHTML = '<i class="fas fa-check"></i> เสร็จ'; };
         const stop = () => { if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } };
         const finish = v => { stop(); el.remove(); if (!document.querySelector('.ss-ov') && !document.getElementById('stDetailWrap').classList.contains('open')) document.body.classList.remove('st-lock'); resolve(v); };
         const msg = t => { const m = $('.cam2-msg'); m.hidden = !t; m.innerHTML = t || ''; };
@@ -2359,7 +2409,7 @@ function stCamera(opts) {
             $('.cam2-use').disabled = false; $('.cam2-use').innerHTML = '<i class="fas fa-check"></i> ใช้รูปนี้';
             if (stream) video.pause();
         }
-        $('.cam2-x').onclick = () => { if (!busy) finish(null); };
+        $('.cam2-x').onclick = () => { if (!busy) finish(opts.multi && sent ? sent : null); };
         $('.cam2-flip').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; start(); };
         $('.cam2-shut').onclick = () => {
             const c = document.createElement('canvas');
@@ -2368,11 +2418,11 @@ function stCamera(opts) {
             review(c.toDataURL('image/jpeg', 0.88));
         };
         $('input[type=file]').onchange = async e => { const f = e.target.files && e.target.files[0]; if (f) review(await readFileAsDataUrl(f)); e.target.value = ''; };
-        $('.cam2-retake').onclick = () => {
-            if (busy) return;
+        const backToShoot = () => {
             shot = null; img.hidden = true; $('.cam2-guide').hidden = false; $('.cam2-shoot').hidden = false; $('.cam2-review').hidden = true;
             if (stream) { video.hidden = false; video.play(); } else start();
         };
+        $('.cam2-retake').onclick = () => { if (!busy) backToShoot(); };
         $('.cam2-use').onclick = async () => {
             if (busy || !shot) return;
             busy = true;
@@ -2386,6 +2436,14 @@ function stCamera(opts) {
                 btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> กำลังส่ง';
                 await opts.upload(small);
                 busy = false;
+                if (opts.multi) {
+                    sent++;
+                    $('.cam2-retake').disabled = false;
+                    if (camCount() >= camMax) { finish(sent); return; }
+                    backToShoot(); showCount();
+                    $('.cam2-guide').innerText = `ส่งแล้ว ✓ ถ่ายรูปถัดไปได้เลย (เช่น ป้าย S/N) หรือกด "เสร็จ"`;
+                    return;
+                }
                 finish(true);
             } catch (err) {
                 busy = false;
@@ -2395,36 +2453,120 @@ function stCamera(opts) {
                 btn.innerHTML = '<i class="fas fa-rotate-right"></i> ส่งอีกครั้ง';
             }
         };
+        showCount();
         start();
     });
 }
 
+// ข้อมูลเครื่องตัวจริงใน appData (ใช้อัปเดตช่องรูปทันทีหลังส่ง ไม่ต้องรอโหลดใหม่)
+function stRawMachine(sn) { return appData.find(x => ((x["S/N Analyzer"] || x["SN"] || x["S/N"] || "").toString().trim()) === sn); }
+function stStepPhotos(sn, pmStep) { const m = stRawMachine(sn); return m ? stPhotos(m[`${pmStep}_Photo`]) : []; }
+function stSetStepPhotos(sn, pmStep, list) { const m = stRawMachine(sn); if (m) m[`${pmStep}_Photo`] = list.join('\n'); }
+
+// ส่งรูปหน้างาน 1 รูป → ต่อท้ายรายการรูปของรอบนั้น (append) · หลังบ้านคืนรายการรูปล่าสุด
 async function stPostPhoto(sn, pmStep, img) {
-    const j = await stApi({ sn, action: 'photo', pmStep, image: img, fileName: `PM_IMG_${sn}_${pmStep}_${Date.now()}.jpg` });
+    if (stStepPhotos(sn, pmStep).length >= ST_PHOTO_MAX) throw new Error(`แนบได้สูงสุด ${ST_PHOTO_MAX} รูปต่อรอบ`);
+    const j = await stApi({ sn, action: 'photo', pmStep, append: true, image: img, fileName: `PM_IMG_${sn}_${pmStep}_${Date.now()}.jpg` });
     if (j.status !== 'success') throw new Error(j.message || 'อัปโหลดไม่สำเร็จ');
+    if (Array.isArray(j.photos)) stSetStepPhotos(sn, pmStep, j.photos);
+    else if (j.url) stSetStepPhotos(sn, pmStep, stStepPhotos(sn, pmStep).concat(j.url)); // เผื่อหลังบ้านยังเป็นตัวเก่า
     return j;
 }
 
 async function capturePhotoForStep(sn, pmStep) {
     if (!stGuard()) return;
     const x = stFindMachine(sn);
-    const ok = await stCamera({ title: `${pmStep} · ${x ? x.client : sn}`, upload: img => stPostPhoto(sn, pmStep, img) });
-    if (ok) { Toast.fire({ icon: 'success', title: 'อัปโหลดรูปแล้ว' }); loadData(true); }
+    const n = await stCamera({
+        title: `${pmStep} · ${x ? x.client : sn}`, multi: true, max: ST_PHOTO_MAX, count: () => stStepPhotos(sn, pmStep).length,
+        upload: img => stPostPhoto(sn, pmStep, img)
+    });
+    if (n) { Toast.fire({ icon: 'success', title: `อัปโหลดรูปแล้ว ${n} รูป` }); render(); loadData(true); }
+    return n;
 }
 
-// ทางสำรอง: เลือกไฟล์จากปุ่มเดิม (กรณีเปิดกล้องในแอปไม่ได้เลย)
-async function uploadImageForStep(sn, pmStep, rawDataUrlOrFile) {
-    if (!stGuard()) return;
-    Swal.fire({ title: 'กำลังส่งรูป...', html: '<div class="sw-bar"><i></i></div>', allowOutsideClick: false, showConfirmButton: false });
-    try {
-        const raw = (rawDataUrlOrFile instanceof File) ? await readFileAsDataUrl(rawDataUrlOrFile) : rawDataUrlOrFile;
-        await stPostPhoto(sn, pmStep, await resizeImageDataUrl(raw, 1000, 0.7));
-        Swal.close();
-        Toast.fire({ icon: 'success', title: 'อัปโหลดรูปแล้ว' });
-        loadData(true);
-    } catch (err) {
-        Swal.fire({ icon: 'error', title: 'อัปโหลดไม่สำเร็จ', text: err.message || 'กรุณาลองใหม่อีกครั้ง' });
+// เลือกหลายรูปจากอัลบั้ม → ย่อ + ส่งทีละรูป (ส่งทีละรูปเพื่อไม่ให้ request ใหญ่เกินบนเน็ตมือถือ)
+async function uploadImageForStep(sn, pmStep, files, onEach) {
+    if (!stGuard()) return 0;
+    files = [].concat(files || []);
+    const room = ST_PHOTO_MAX - stStepPhotos(sn, pmStep).length;
+    if (room <= 0) { Swal.fire({ icon: 'info', title: `แนบครบ ${ST_PHOTO_MAX} รูปแล้ว`, text: 'ลบรูปเดิมก่อนถ้าต้องการเพิ่ม' }); return 0; }
+    const skipped = Math.max(0, files.length - room);
+    files = files.slice(0, room);
+    let ok = 0, fail = '';
+    Swal.fire({ title: 'กำลังส่งรูป...', html: '<div class="sw-bar"><i></i></div><p class="sw-muted" id="swUpN"></p>', allowOutsideClick: false, showConfirmButton: false });
+    for (let i = 0; i < files.length; i++) {
+        const t = document.getElementById('swUpN'); if (t) t.innerText = `รูปที่ ${i + 1} จาก ${files.length}`;
+        try {
+            const raw = (files[i] instanceof Blob) ? await readFileAsDataUrl(files[i]) : files[i];
+            await stPostPhoto(sn, pmStep, await resizeImageDataUrl(raw, 1000, 0.7));
+            ok++;
+            if (onEach) onEach();
+        } catch (err) { fail = err.message || 'เชื่อมต่อไม่ได้'; break; }
     }
+    if (fail) Swal.fire({ icon: 'error', title: 'อัปโหลดไม่สำเร็จ', text: `ส่งได้ ${ok} จาก ${files.length} รูป · ${fail}` });
+    else {
+        Swal.close();
+        Toast.fire({ icon: 'success', title: `อัปโหลดรูปแล้ว ${ok} รูป${skipped ? ` (เกิน ${ST_PHOTO_MAX} รูป ข้าม ${skipped} รูป)` : ''}` });
+    }
+    if (ok) { render(); loadData(true); }
+    return ok;
+}
+
+// แผ่นจัดการรูปหน้างาน (รอบที่ยังไม่ปิด): ดูรูปทั้งหมด · ลบทีละรูป · ถ่ายเพิ่ม · เลือกหลายรูปจากอัลบั้ม
+function stPhotoManager(sn, pmStep, onDone) {
+    if (!stGuard()) return;
+    const x = stFindMachine(sn);
+    let busy = false;
+    const sh = stSheet('', { onClose: () => { render(); if (onDone) onDone(); } });
+    function paint() {
+        if (sh.closed) return;
+        const list = stStepPhotos(sn, pmStep);
+        const full = list.length >= ST_PHOTO_MAX;
+        sh.set(`<h3 class="ss-h">รูปหน้างาน ${pmStep}</h3><p class="ss-sub">${stWords(x ? x.client : sn)} · ${list.length}/${ST_PHOTO_MAX} รูป · แนะนำ: รูปเครื่อง + ป้าย S/N</p>
+            <div class="pm-grid">${list.map((u, i) => `<div class="pm-th"><a href="${escapeHtml(u)}" target="_blank" rel="noopener"><img src="${escapeHtml(toDriveImageUrl(u))}" alt="รูปที่ ${i + 1}" loading="lazy"></a><em>${i + 1}</em>
+                <button type="button" class="pm-x" data-i="${i}" aria-label="ลบรูปที่ ${i + 1}" ${busy ? 'disabled' : ''}><i class="fas fa-xmark"></i></button></div>`).join('')}
+                ${full ? '' : `<button type="button" class="pm-add" id="pmCam" ${busy ? 'disabled' : ''}><i class="fas fa-camera"></i><span>ถ่ายรูป</span></button>
+                <label class="pm-add${busy ? ' dis' : ''}"><i class="fas fa-images"></i><span>อัลบั้ม<br><small>เลือกได้หลายรูป</small></span><input type="file" accept="image/*" multiple hidden id="pmPick" ${busy ? 'disabled' : ''}></label>`}</div>
+            ${full ? `<div class="ss-warn"><i class="fas fa-circle-info"></i> แนบครบ ${ST_PHOTO_MAX} รูปแล้ว ลบรูปเดิมก่อนถ้าต้องการเพิ่ม</div>` : ''}
+            <button type="button" class="ss-btn pri" id="pmDone" ${busy ? 'disabled' : ''}>${busy ? '<i class="fas fa-circle-notch fa-spin"></i> กำลังทำรายการ...' : 'เสร็จ'}</button>`);
+        sh.el.querySelector('#pmDone').onclick = () => sh.close();
+        const cam = sh.el.querySelector('#pmCam');
+        if (cam) cam.onclick = async () => { await capturePhotoForStep(sn, pmStep); paint(); };
+        const pick = sh.el.querySelector('#pmPick');
+        if (pick) pick.onchange = async e => {
+            const files = [...(e.target.files || [])]; e.target.value = '';
+            if (!files.length) return;
+            busy = true; paint();
+            await uploadImageForStep(sn, pmStep, files, paint);
+            busy = false; paint();
+        };
+        sh.el.querySelectorAll('.pm-x').forEach(b => b.onclick = async () => {
+            const url = list[+b.dataset.i];
+            const r = await Swal.fire({ title: `ลบรูปที่ ${+b.dataset.i + 1}?`, html: `<img src="${escapeHtml(toDriveImageUrl(url))}" style="max-width:100%;max-height:40vh;border-radius:10px" alt=""><br><small>ไฟล์ย้ายไปถังขยะ Drive (กู้คืนได้ 30 วัน)</small>`, showCancelButton: true, confirmButtonColor: '#c8302f', confirmButtonText: 'ลบรูปนี้', cancelButtonText: 'ไม่ลบ' });
+            if (!r.isConfirmed) return;
+            busy = true; paint();
+            try {
+                const j = await stApi({ action: 'photo_remove', sn, pmStep, url });
+                if (j.status !== 'success') throw new Error(j.message || 'ลบรูปไม่สำเร็จ');
+                stSetStepPhotos(sn, pmStep, j.photos || list.filter(u => u !== url));
+                Toast.fire({ icon: 'success', title: 'ลบรูปแล้ว' });
+                loadData(true);
+            } catch (err) { Swal.fire({ icon: 'error', title: 'ลบรูปไม่สำเร็จ', text: err.message }); }
+            busy = false; paint();
+        });
+    }
+    paint();
+}
+
+// ดูรูปหน้างานทั้งหมดของรอบ (ทุกสิทธิ์ · ทั้งรอบที่ปิดแล้วและยังไม่ปิด)
+function stViewPhotos(sn, idx) {
+    const key = 'PM' + idx;
+    const list = stStepPhotos(sn, key);
+    const x = stFindMachine(sn);
+    const sh = stSheet(`<h3 class="ss-h">รูปหน้างาน ${key}</h3><p class="ss-sub">${stWords(x ? x.client : sn)} · ${list.length} รูป · แตะรูปเพื่อเปิดขนาดเต็ม</p>
+        <div class="pm-grid">${list.map((u, i) => `<div class="pm-th"><a href="${escapeHtml(u)}" target="_blank" rel="noopener"><img src="${escapeHtml(toDriveImageUrl(u))}" alt="รูปที่ ${i + 1}" loading="lazy"></a><em>${i + 1}</em></div>`).join('') || '<p class="dt-muted">ไม่มีรูป</p>'}</div>
+        <button type="button" class="ss-btn ghost" id="pvClose">ปิด</button>`);
+    sh.el.querySelector('#pvClose').onclick = () => sh.close();
 }
 
 /* ---------- ปิดงาน PM (แผ่นเลื่อน) ---------- */
@@ -2472,14 +2614,16 @@ async function stOpenClose(sn, key) {
             return;
         }
         const gpsTxt = gps ? `ได้ตำแหน่งแล้ว ±${gps.acc} ม.` : (gps === null && watch !== null ? 'กำลังหาตำแหน่ง...' : 'กำลังขอสิทธิ์ใช้ตำแหน่ง...');
+        const photos = stStepPhotos(sn, key);
         sh.set(`<h3 class="ss-h">ปิดงาน ${key}</h3><p class="ss-sub">${stWords(x.client)} · บันทึกในนาม <b>${escapeHtml(currentUser.name)}</b></p>
-            <div class="cp-row"><i class="${st.photo ? 'y' : 'w'}">${st.photo ? '✓' : '!'}</i><span><b>รูปหน้างาน</b><small>${st.photo ? 'แนบแล้ว' : 'ยังไม่มีรูป'}</small></span>${st.photo ? `<a href="${escapeHtml(st.photo)}" target="_blank" rel="noopener">ดูรูป</a>` : ''}</div>
+            <div class="cp-row"><i class="${photos.length ? 'y' : 'w'}">${photos.length ? '✓' : '!'}</i><span><b>รูปหน้างาน</b><small>${photos.length ? `แนบแล้ว ${photos.length} รูป` : 'ยังไม่มีรูป'}</small></span><button type="button" class="cp-link" id="cpPhotos" ${saving ? 'disabled' : ''}>${photos.length ? 'ดู/เพิ่ม' : 'ถ่ายรูป'}</button></div>
             <div class="cp-row"><i class="y">✓</i><span><b>อะไหล่ที่เปลี่ยน</b><small id="cpParts">${partsInfo()}</small></span><button type="button" class="cp-link" id="cpEditParts">${(partsCache[sn] && (partsCache[sn][key] || []).length) ? 'แก้' : 'เพิ่ม'}</button></div>
             <div class="cp-row"><i class="${gps ? 'y' : 's'}">${gps ? '✓' : '<span class="fas fa-location-crosshairs"></span>'}</i><span class="grow"><b>ตำแหน่ง GPS</b><small>${gpsTxt}${gps && gps.acc > 100 ? ' (ไม่ค่อยแม่น แต่ใช้ได้)' : ''}</small>${gps ? '' : '<span class="cp-bar"><em></em></span>'}</span></div>
-            <button type="button" class="ss-btn pri" id="cpGo" ${gps && st.photo && !saving ? '' : 'disabled'}>${saving ? '<i class="fas fa-circle-notch fa-spin"></i> กำลังบันทึก...' : gps ? `<i class="fas fa-check"></i> ยืนยันปิดงาน ${key}` : 'รอตำแหน่ง GPS...'}</button>
+            <button type="button" class="ss-btn pri" id="cpGo" ${gps && photos.length && !saving ? '' : 'disabled'}>${saving ? '<i class="fas fa-circle-notch fa-spin"></i> กำลังบันทึก...' : gps ? `<i class="fas fa-check"></i> ยืนยันปิดงาน ${key}` : 'รอตำแหน่ง GPS...'}</button>
             <button type="button" class="ss-btn ghost" id="cpCancel" ${saving ? 'disabled' : ''}>ยกเลิก</button>`);
         sh.el.querySelector('#cpCancel').onclick = () => sh.close();
         sh.el.querySelector('#cpEditParts').onclick = () => stPartsPicker(sn, key, () => paint());
+        sh.el.querySelector('#cpPhotos').onclick = () => stPhotoManager(sn, key, () => paint());
         sh.el.querySelector('#cpGo').onclick = save;
     }
     function accept(pos) {
@@ -2841,10 +2985,10 @@ function stHistHtml(rows) {
     return Object.keys(by).sort((a, b) => b - a).map((c, i) => {
         const list = by[c].sort((a, b) => String(a.pmRound).localeCompare(String(b.pmRound)));
         return `<details class="hs-cy" ${i === 0 ? 'open' : ''}><summary><b>สัญญารอบที่ ${escapeHtml(c)}</b><span>${list.length} รอบ PM</span></summary>
-            ${list.map(r => { const d = dbParse(r.statusDate); return `<div class="hs-r"><b>${escapeHtml(r.pmRound)}</b><span>${d ? stDate(d) : '-'}${r.tech ? ' · ' + escapeHtml(r.tech) : ''}</span>${r.photoUrl ? `<a href="${escapeHtml(r.photoUrl)}" target="_blank" rel="noopener"><i class="fas fa-image"></i> รูป</a>` : ''}</div>`; }).join('')}</details>`;
+            ${list.map(r => { const d = dbParse(r.statusDate); return `<div class="hs-r"><b>${escapeHtml(r.pmRound)}</b><span>${d ? stDate(d) : '-'}${r.tech ? ' · ' + escapeHtml(r.tech) : ''}</span>${stPhotos(r.photoUrl).map((u, i, a) => `<a href="${escapeHtml(u)}" target="_blank" rel="noopener"><i class="fas fa-image"></i> รูป${a.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('')}</div>`; }).join('')}</details>`;
     }).join('');
 }
-const ST_EDIT_LABEL = { undo_pm: 'ยกเลิกการปิดงาน', replace_photo: 'เปลี่ยนรูปหน้างาน', renew_service: 'ต่ออายุสัญญา', delete_pm_part: 'ลบอะไหล่', update_pm_part: 'แก้รายการอะไหล่' };
+const ST_EDIT_LABEL = { undo_pm: 'ยกเลิกการปิดงาน', replace_photo: 'เปลี่ยนรูปหน้างาน', photo_remove: 'ลบรูปหน้างาน', renew_service: 'ต่ออายุสัญญา', delete_pm_part: 'ลบอะไหล่', update_pm_part: 'แก้รายการอะไหล่' };
 async function stLoadEditLog(sn, force) {
     const box = document.getElementById(`elog-${sn}`);
     if (stEditLogCache[sn] && !force) { if (box) box.innerHTML = stEditLogHtml(stEditLogCache[sn]); return; }
@@ -2882,18 +3026,52 @@ async function stReplacePhoto(sn, idx) {
     const key = 'PM' + idx;
     const x = stFindMachine(sn);
     const r = await Swal.fire({
-        title: `เปลี่ยนรูป ${key}`, html: `${stWords(x ? x.client : sn)}<br><small>รูปเดิมย้ายไปถังขยะ Drive (กู้คืนได้ 30 วัน)</small>`,
+        title: `เปลี่ยนรูป ${key}`, html: `${stWords(x ? x.client : sn)}<br><small>รูปเดิมทั้งหมด (${stStepPhotos(sn, key).length} รูป) ย้ายไปถังขยะ Drive (กู้คืนได้ 30 วัน) แล้วใช้ชุดรูปใหม่แทน</small>`,
         input: 'text', inputLabel: 'เหตุผล (จำเป็น)', inputPlaceholder: 'เช่น รูปไม่เห็นป้าย S/N',
         showCancelButton: true, confirmButtonText: 'ถ่าย/เลือกรูปใหม่', cancelButtonText: 'ยกเลิก',
         inputValidator: v => (!v || v.trim().length < 3) ? 'กรุณาระบุเหตุผล' : undefined
     });
     if (!r.isConfirmed) return;
     const reason = r.value.trim();
-    const ok = await stCamera({
-        title: `เปลี่ยนรูป ${key} · ${x ? x.client : sn}`,
-        upload: async img => { const j = await stApi({ action: 'replace_photo', sn, pmStep: key, image: img, reason }); if (j.status !== 'success') throw new Error(j.message || 'เปลี่ยนรูปไม่สำเร็จ'); }
-    });
-    if (ok) { stDropCaches(sn); Toast.fire({ icon: 'success', title: `เปลี่ยนรูป ${key} แล้ว` }); loadData(true); }
+    // เก็บรูปชุดใหม่ไว้ในเครื่องก่อน แล้วส่งทีเดียวตอนกดยืนยัน (ชุดเดิมยังอยู่จนกว่าจะยืนยัน)
+    const pics = [];
+    let busy = false;
+    const sh = stSheet('', { lock: true });
+    function paint() {
+        if (sh.closed) return;
+        const full = pics.length >= ST_PHOTO_MAX;
+        sh.set(`<h3 class="ss-h">รูปชุดใหม่ ${key}</h3><p class="ss-sub">${stWords(x ? x.client : sn)} · ${pics.length}/${ST_PHOTO_MAX} รูป · ยังไม่บันทึกจนกว่าจะกดยืนยัน</p>
+            <div class="pm-grid">${pics.map((u, i) => `<div class="pm-th"><img src="${u}" alt="รูปที่ ${i + 1}"><em>${i + 1}</em><button type="button" class="pm-x" data-i="${i}" aria-label="เอารูปที่ ${i + 1} ออก" ${busy ? 'disabled' : ''}><i class="fas fa-xmark"></i></button></div>`).join('')}
+                ${full || busy ? '' : `<button type="button" class="pm-add" id="rpCam"><i class="fas fa-camera"></i><span>ถ่ายรูป</span></button>
+                <label class="pm-add"><i class="fas fa-images"></i><span>อัลบั้ม<br><small>เลือกได้หลายรูป</small></span><input type="file" accept="image/*" multiple hidden id="rpPick"></label>`}</div>
+            <button type="button" class="ss-btn pri" id="rpGo" ${pics.length && !busy ? '' : 'disabled'}>${busy ? '<i class="fas fa-circle-notch fa-spin"></i> กำลังบันทึก...' : `ยืนยันเปลี่ยนรูป ${key} (${pics.length} รูป)`}</button>
+            <button type="button" class="ss-btn ghost" id="rpNo" ${busy ? 'disabled' : ''}>ยกเลิก</button>`);
+        sh.el.querySelector('#rpNo').onclick = () => sh.close();
+        sh.el.querySelectorAll('.pm-x').forEach(b => b.onclick = () => { pics.splice(+b.dataset.i, 1); paint(); });
+        const cam = sh.el.querySelector('#rpCam');
+        if (cam) cam.onclick = async () => {
+            await stCamera({ title: `เปลี่ยนรูป ${key} · ${x ? x.client : sn}`, multi: true, max: ST_PHOTO_MAX, count: () => pics.length, upload: async img => { pics.push(img); } });
+            paint();
+        };
+        const pick = sh.el.querySelector('#rpPick');
+        if (pick) pick.onchange = async e => {
+            const files = [...(e.target.files || [])].slice(0, ST_PHOTO_MAX - pics.length); e.target.value = '';
+            for (const f of files) { try { pics.push(await resizeImageDataUrl(await readFileAsDataUrl(f), 1000, 0.7)); } catch (err) { } }
+            paint();
+        };
+        sh.el.querySelector('#rpGo').onclick = async () => {
+            if (!pics.length || busy) return;
+            busy = true; paint();
+            try {
+                const j = await stApi({ action: 'replace_photo', sn, pmStep: key, images: pics, image: pics[0], reason });
+                if (j.status !== 'success') throw new Error(j.message || 'เปลี่ยนรูปไม่สำเร็จ');
+                sh.close(); stDropCaches(sn);
+                Toast.fire({ icon: 'success', title: `เปลี่ยนรูป ${key} แล้ว (${pics.length} รูป)` });
+                loadData(true);
+            } catch (err) { busy = false; paint(); Swal.fire({ icon: 'error', title: 'เปลี่ยนรูปไม่สำเร็จ', text: err.message }); }
+        };
+    }
+    paint();
 }
 async function stUndoPm(sn, idx) {
     if (!isAdmin) return;
@@ -3000,7 +3178,7 @@ function resizeImageDataUrl(dataUrl, maxWidth = 800, quality = 0.6) {
 // ทางเลือกสำรอง: ใช้ file picker ปกติ (input[type=file]) — ใช้เมื่อเปิดกล้องในแอปไม่ได้เท่านั้น
 async function uploadPhotoByStep(sn, pmStep, input) {
     if (!input.files || input.files.length === 0) return;
-    await uploadImageForStep(sn, pmStep, input.files[0]);
+    await uploadImageForStep(sn, pmStep, [...input.files]);
     input.value = ''; // เคลียร์ไว้เผื่อเลือกไฟล์เดิมซ้ำได้อีกครั้ง
 }
 
