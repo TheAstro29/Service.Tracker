@@ -449,8 +449,11 @@ function stDay0(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate())
 function stDiffDays(d) { return Math.round((stDay0(d) - stDay0(new Date())) / 86400000); }
 function stIsWide() { return window.innerWidth >= 1100; }
 
+// S/N ของแถวเครื่อง — Panolyzer ใช้ "S/N Analyzer" · Color Sorter ใช้ "S/N Sorter" (ใช้ฟังก์ชันนี้ทุกที่ที่หาเครื่องจาก S/N)
+function stSnOf(m) { return (m["S/N Analyzer"] || m["S/N Sorter"] || m["SN"] || m["S/N"] || "").toString().trim(); }
+
 function stCompute(m) {
-    const sn = (m["S/N Analyzer"] || m["S/N Sorter"] || m["SN"] || m["S/N"] || "").toString().trim();
+    const sn = stSnOf(m);
     if (!sn || (m["Status"] || "").toUpperCase() === "TEST") return null;
     const now = new Date();
     const limit = new Date(); limit.setDate(now.getDate() + 7);
@@ -722,7 +725,7 @@ function renderPartsChips(sn) {
 // --- ใบยืนยันงานให้ลูกค้า: สร้างเป็นรูปภาพสำหรับส่ง LINE (เดิมเป็นเอกสารพิมพ์ เปลี่ยนเพราะช่างหน้างานไม่สะดวกปริ้น) ---
 // ใช้เทคนิคเดียวกับปุ่ม "สร้างรูปสำหรับ LINE" ในหน้ารายงานสรุปของ Admin (renderLineImageReport ด้านล่าง)
 async function printServiceSlip(sn, idx) {
-    const m = appData.find(x => ((x["S/N Analyzer"] || x["SN"] || x["S/N"] || "").toString().trim()) === sn);
+    const m = appData.find(x => stSnOf(x) === sn);
     if (!m) { Swal.fire('Error', 'ไม่พบข้อมูลเครื่องนี้', 'error'); return; }
 
     Swal.fire({ title: 'กำลังสร้างรูปภาพ...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
@@ -987,7 +990,7 @@ async function updateNote(sn, btn) {
         }
 
         // แจ้งเป็นแถบเล็กมุมจอ ไม่บังหน้าจอ + อัปเดตข้อมูลในเครื่องทันที
-        const mm = appData.find(r => String(r["S/N Analyzer"] || r["SN"] || r["S/N"] || '').trim() === sn);
+        const mm = appData.find(r => stSnOf(r) === sn);
         if (mm) mm["Admin_Note"] = val;
         Toast.fire({ icon: 'success', title: 'บันทึกหมายเหตุแล้ว' });
 
@@ -2459,7 +2462,7 @@ function stCamera(opts) {
 }
 
 // ข้อมูลเครื่องตัวจริงใน appData (ใช้อัปเดตช่องรูปทันทีหลังส่ง ไม่ต้องรอโหลดใหม่)
-function stRawMachine(sn) { return appData.find(x => ((x["S/N Analyzer"] || x["SN"] || x["S/N"] || "").toString().trim()) === sn); }
+function stRawMachine(sn) { return appData.find(x => stSnOf(x) === sn); }
 function stStepPhotos(sn, pmStep) { const m = stRawMachine(sn); return m ? stPhotos(m[`${pmStep}_Photo`]) : []; }
 function stSetStepPhotos(sn, pmStep, list) { const m = stRawMachine(sn); if (m) m[`${pmStep}_Photo`] = list.join('\n'); }
 
